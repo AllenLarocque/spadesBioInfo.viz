@@ -1,3 +1,20 @@
+# spadesBioInfo.viz 0.4.0
+
+Additive: a bin heatmap and a circular bin tree.
+
+* New `plotBinHeatmap()`: rows by columns of signed values, one column panel per `panel`, rows top to
+  bottom in `rowOrder` (else first appearance), row labels for 60 rows or fewer. Fill is the
+  diverging palette on the signed square root, symmetric about 0, with untransformed legend labels; a
+  dot marks each `marked` tile. The caption gets the transform sentence appended.
+* New `plotBinCircle()`: an `ape` tree as a fan with rings keyed by tip label: class tiles (NA in
+  grey70, named `naLabel`), bars, stacked parts, and one signed change ring per `ring` level. Change
+  bars share one symmetric domain on the signed square root, start at each ring's zero line, point
+  outward for increases and inward for decreases, and get a grey10 outline when marked. The rings are
+  plain ggplot2 geoms in ggtree's fan data space (no ggtreeExtra), so equal values have equal lengths
+  in every ring. Needs the Suggests packages ggtree and ggnewscale (clear error otherwise).
+* Both set `attr(, "saveSize")`, the saved size in inches, which `spadesBioInfo.core::saveResult()`
+  (0.1.57) uses; captions are wrapped to that width.
+
 # spadesBioInfo.viz 0.3.0
 
 Additive: generic plots for comparing test methods and showing unit-level values.
