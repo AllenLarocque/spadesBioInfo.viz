@@ -31,6 +31,25 @@ test_that("plotTestMethodComparison stops when a tested non-reference row lacks 
   expect_error(plotTestMethodComparison(tt, bootFloor), "min_p")
 })
 
+test_that("plotTestMethodComparison draws one floor line per setting, at its smallest min_p", {
+  tt <- mkTests()
+  # min_p varies per row (ties at the maximum raise it): several values per setting
+  tt$min_p[tt$setting == "perm_pairwise_strata"] <- c(0.001, 0.002, 0.004, 0.003)
+  tt$min_p[tt$setting == "perm_global_none"] <- c(0.0002, 0.0001, 0.0003, 0.0004)
+  g <- plotTestMethodComparison(tt, bootFloor)
+  hl <- Filter(function(l) inherits(l$geom, "GeomHline") && is.data.frame(l$data) &&
+                 "setting" %in% names(l$data), g$layers)
+  expect_length(hl, 1)
+  fl <- hl[[1]]$data
+  expect_identical(nrow(fl), 2L)
+  expect_false(anyDuplicated(fl$setting) > 0)
+  expect_equal(fl$y[match(c("perm_pairwise_strata", "perm_global_none"), fl$setting)],
+               -log10(c(0.001, 0.0001)))
+  b <- ggplot2::ggplot_build(g)
+  i <- which(vapply(g$layers, function(l) identical(l, hl[[1]]), NA))
+  expect_true(all(table(b$data[[i]]$PANEL) == 1L))
+})
+
 test_that("plotTestMethodComparison colours come from the style and are accessible", {
   g <- plotTestMethodComparison(mkTests(), bootFloor)
   cols <- ggplot2::ggplot_build(g)$plot$scales$get_scales("colour")$palette(2)

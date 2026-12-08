@@ -3,8 +3,9 @@
 Additive: generic plots for comparing test methods and showing unit-level values.
 
 * New `plotTestMethodComparison()`: per setting, -log10 p of a reference setting (doubled, floored at
-  `bootFloor`) against the setting's own -log10 p (floored at `min_p`), coloured by scale, dashed lines
-  at 0.05 and `min_p`.
+  `bootFloor`) against the setting's own -log10 p (floored at the row's `min_p`), coloured by scale,
+  dashed lines at 0.05 and one floor line per setting at its smallest `min_p` (`min_p` varies per row,
+  so drawing each distinct value gave dozens of lines per panel).
 * New `plotGroupUnitValues()`: group values with intervals plus one point per unit; with `pairedBy`,
   lines join the units of a stratum that has exactly one unit per group.
 * New `plotPermNull()`: permutation null histograms per setting, comparison and process, with the

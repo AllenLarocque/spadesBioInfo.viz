@@ -6,8 +6,9 @@
 #'
 #' One panel per non-reference setting. x is -log10 of the reference setting's p doubled
 #' (`min(1, 2p)`, two-sided) and floored at `bootFloor`; y is -log10 of the panel setting's p floored
-#' at its `min_p`, so nothing is infinite. Rows with a missing p (not testable) are left out. Dashed
-#' lines mark p = 0.05 on both axes and, on y, the setting's `min_p`. Points are coloured by `scale`.
+#' at its row's `min_p`, so nothing is infinite. Rows with a missing p (not testable) are left out.
+#' Dashed lines mark p = 0.05 on both axes and, on y, one floor per setting: the smallest `min_p` of
+#' its plotted rows (the smallest p that setting can reach). Points are coloured by `scale`.
 #' @param tests Long table with `key` (identifies one test across settings), `setting`, `scale`, `p`
 #'   and `min_p`.
 #' @param bootFloor Smallest doubled p of the reference setting (the module passes
@@ -33,7 +34,8 @@ plotTestMethodComparison <- function(tests, bootFloor, reference = "bootstrap",
     stop("`min_p` is missing for a non-reference row with a p-value", call. = FALSE)
   d$x <- -log10(pmax(pmin(1, 2 * d$p_ref), bootFloor))
   d$y <- -log10(pmax(d$p, d$min_p))
-  lim <- unique(d[, c("setting", "min_p")])
+  # min_p is per row (ties raise it); the floor line is the setting's smallest one
+  lim <- stats::aggregate(min_p ~ setting, data = d, FUN = min)
   lim$y <- -log10(lim$min_p)
   ref_col <- referenceLineColour(style)
   cols <- qualitativePalette(style, sort(unique(as.character(d$scale))))
