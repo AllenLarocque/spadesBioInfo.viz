@@ -92,6 +92,21 @@ test_that("pairedBy draws lines for balanced strata only", {
   expect_s3_class(plotGroupUnitValues(mkGroups(), mkUnits(), caption = "x", style = projectPlotStyle()), "ggplot")
 })
 
+test_that("pairedBy lines are split per process: a stratum balanced in one process only", {
+  u <- mkUnits()
+  # s3 gains c in p1 only: balanced in p1, still unbalanced in p2
+  u <- rbind(u, data.frame(group = "c", unit = "u9", blk = "s3", process = "p1", importance = 0.9))
+  g <- plotGroupUnitValues(mkGroups(), u, pairedBy = "blk", style = projectPlotStyle())
+  i <- which(vapply(g$layers, function(l) inherits(l$geom, "GeomLine"), logical(1)))
+  ld <- g$layers[[i]]$data
+  expect_setequal(unique(ld$blk[ld$process == "p1"]), c("s1", "s2", "s3"))
+  expect_setequal(unique(ld$blk[ld$process == "p2"]), c("s1", "s2"))
+  # drawn in its own facet: one line per (stratum, process), three points each
+  b <- ggplot2::ggplot_build(g)$data[[i]]
+  expect_equal(nrow(unique(b[, c("PANEL", "group")])), 5)
+  expect_true(all(table(paste(b$PANEL, b$group)) == 3L))
+})
+
 test_that("group colours come from the style and pass the accessibility check", {
   st <- projectPlotStyle(c(a = "#E69F00", b = "#56B4E9", c = "#009E73"))
   g <- plotGroupUnitValues(mkGroups(), mkUnits(), style = st)
