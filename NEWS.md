@@ -1,3 +1,20 @@
+# spadesBioInfo.viz 0.4.1
+
+Fixes to the bin figures; defaults unchanged except where noted.
+
+* `plotBinHeatmap()`: new `fillTitle` argument for the legend title (default `"value"`, as before).
+  Marked tiles get a black dot with a white outline (shape 21), visible on dark tiles. Stops with a
+  clear message on a duplicate (row, column, panel) in `values` or duplicates in `rowOrder`.
+* `plotBinCircle()`: the values ring is grey35 (it was the reference grey60, too close to the grey70
+  of NA classes). A zero change has no direction colour (grey50, not in the legend). A marked bar's
+  dot stays inside its ring at the full domain. Tip labels are slightly larger. Stops with a clear
+  message on duplicate tips in `tiles` or `bars`, and on an empty `changes` (it gave a -Inf warning
+  and a "±0" caption).
+* Both keep empty factor levels: a column, ring, part or class whose values are all missing is drawn
+  empty instead of dropped.
+* Note: each circle's change domain is its own, so two circles are not comparable with each other;
+  the heatmap shares one colour scale across its panels.
+
 # spadesBioInfo.viz 0.4.0
 
 Additive: a bin heatmap and a circular bin tree.

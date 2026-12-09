@@ -85,6 +85,44 @@ test_that("heatmap saveSize grows with rows and caps at 40", {
   expect_equal(s300[2], 40)
 })
 
+test_that("heatmap dots are visible on dark tiles: filled black with a white outline", {
+  p <- plotBinHeatmap(.heatValues())
+  i <- which(vapply(p$layers, function(l) inherits(l$geom, "GeomPoint"), logical(1)))
+  pts <- .builtQuiet(p)$data[[i]]
+  expect_true(all(pts$shape == 21))
+  expect_true(all(pts$fill == "black"))
+  expect_true(all(pts$colour == "white"))
+})
+
+test_that("heatmap legend title follows fillTitle; guides() still overrides it", {
+  ttl <- function(p) .builtQuiet(p)$plot$scales$get_scales("fill")$name
+  expect_equal(ttl(plotBinHeatmap(.heatValues())), "value")
+  expect_equal(ttl(plotBinHeatmap(.heatValues(), fillTitle = "Change")), "Change")
+  p <- plotBinHeatmap(.heatValues()) +
+    ggplot2::guides(fill = ggplot2::guide_colourbar(title = "Other"))
+  expect_equal(attr(p, "saveSize"), attr(plotBinHeatmap(.heatValues()), "saveSize"))
+  txt <- function(g) if (inherits(g, "text") || inherits(g, "titleGrob")) c(g$label, unlist(lapply(g$children, txt)))
+                     else c(unlist(lapply(g$grobs, txt)), unlist(lapply(g$children, txt)))
+  labs <- unlist(txt(suppressMessages(ggplot2::ggplotGrob(p))))
+  expect_true("Other" %in% labs)
+  expect_false("value" %in% labs)
+})
+
+test_that("heatmap stops on duplicate tiles and duplicate rowOrder", {
+  v <- .heatValues()
+  expect_error(plotBinHeatmap(rbind(v, v[1, ])), "duplicate (row, column, panel)", fixed = TRUE)
+  expect_error(plotBinHeatmap(v, rowOrder = c(paste0("r", 1:6), "r1")), "duplicates", fixed = TRUE)
+})
+
+test_that("heatmap keeps an empty column level and an empty panel level", {
+  v <- .heatValues()
+  v$column <- factor(as.character(v$column), levels = c("c3", "c1", "c2", "c4"))
+  v$panel <- factor(as.character(v$panel), levels = c("P1", "P2", "P3", "P4"))
+  b <- .builtQuiet(plotBinHeatmap(v))
+  expect_equal(b$layout$panel_scales_x[[1]]$get_limits(), c("c3", "c1", "c2", "c4"))
+  expect_equal(as.character(b$layout$layout$panel), c("P1", "P2", "P3", "P4"))
+})
+
 test_that("heatmap with all-zero values builds", {
   v <- .heatValues(); v$value <- 0
   expect_no_error(.builtQuiet(plotBinHeatmap(v)))
@@ -230,9 +268,13 @@ test_that("direction colours are mid-luminance and marked bars keep theirs", {
   expect_equal(nrow(mk), nrow(m))
   expect_equal(mk$fill, ifelse(m$value < 0, dv[2], dv[6]))
   expect_true(all(mk$colour == "grey10"))
-  # the dot sits past the bar end, outside the bar: beyond xmax for increases, inside xmin for decreases
+  # the dot sits past the bar end, outside the bar: beyond xmax for increases, inside xmin for
+  # decreases; a bar at the full domain reaches the ring edge, where the dot sits on its end
   bars <- cl[x$changes$marked, ]
-  expect_true(all(ifelse(m$value < 0, mk$x < bars$xmin, mk$x > bars$xmax)))
+  full <- abs(abs(m$value) - max(abs(x$changes$value))) < 1e-12
+  past <- ifelse(m$value < 0, mk$x < bars$xmin, mk$x > bars$xmax)
+  onEnd <- ifelse(m$value < 0, abs(mk$x - bars$xmin), abs(mk$x - bars$xmax)) < 1e-9
+  expect_true(all(ifelse(full, onEnd, past)))
   expect_true(all(abs(mk$y - (bars$ymin + bars$ymax) / 2) < 1e-9))
 })
 
@@ -281,6 +323,69 @@ test_that("qualitative colours used pass the palette check", {
   expect_length(tileCols, 7)
   expect_no_error(assertPaletteAccessible(tileCols, "qualitative"))
   expect_no_error(assertPaletteAccessible(fills("binStacks"), "qualitative"))
+})
+
+test_that("circle input guards: duplicate tips, empty changes", {
+  skip_if_not_installed("ggtree")
+  x <- .circleInputs()
+  y <- x; y$tiles <- rbind(y$tiles, y$tiles[1, ])
+  expect_error(.circle(y), "`tiles` has duplicate tips", fixed = TRUE)
+  y <- x; y$bars <- rbind(y$bars, y$bars[1, ])
+  expect_error(.circle(y), "`bars` has duplicate tips", fixed = TRUE)
+  y <- x; y$changes <- y$changes[0, ]
+  expect_error(.circle(y), "`changes` has no rows", fixed = TRUE)
+})
+
+test_that("circle keeps an empty ring level and an all-NA ring", {
+  skip_if_not_installed("ggtree")
+  x <- .circleInputs(nRing = 2)
+  x$changes$ring <- factor(as.character(x$changes$ring), levels = c("ring2", "ring1", "ring3"))
+  expect_equal(names(attr(.circle(x), "ringZero")), c("ring2", "ring1", "ring3"))
+  x$changes$value[x$changes$ring == "ring1"] <- NA
+  p <- .circle(x)
+  expect_no_error(.builtQuiet(p))
+  expect_length(attr(p, "ringZero"), 3)
+})
+
+test_that("values ring is darker than the NA class grey", {
+  skip_if_not_installed("ggtree")
+  p <- .circle(.circleInputs())
+  b <- .builtQuiet(p)
+  i <- which(vapply(p$layers, function(l) identical(l$name, "binBars"), logical(1)))
+  expect_true(all(b$data[[i]]$fill == "grey35"))
+})
+
+test_that("a marked dot stays inside its ring at the full domain", {
+  skip_if_not_installed("ggtree")
+  x <- .circleInputs(nRing = 2)
+  x$changes$value[1:2] <- c(0.05, -0.05)   # the domain maximum, both directions
+  x$changes$marked[1:2] <- TRUE
+  p <- .circle(x)
+  b <- .builtQuiet(p)
+  i <- which(vapply(p$layers, function(l) identical(l$name, "binMarks"), logical(1)))
+  mk <- b$data[[i]]
+  zero <- attr(p, "ringZero")
+  halfW <- unname(diff(zero)[1]) / (2 + 0.03 / 0.08)   # ring pitch = 2 * halfW + gap, gap = 0.375 halfW
+  m <- x$changes[x$changes$marked, ]
+  z <- unname(zero[as.character(m$ring)])
+  expect_true(all(mk$x <= z + halfW + 1e-9 & mk$x >= z - halfW - 1e-9))
+})
+
+test_that("a zero change gets no direction colour", {
+  skip_if_not_installed("ggtree")
+  x <- .circleInputs(nRing = 2)
+  x$changes$value[1] <- 0
+  x$changes$marked[1] <- TRUE
+  p <- .circle(x)
+  b <- .builtQuiet(p)
+  dv <- divergingPalette(projectPlotStyle(), 7)
+  cl <- .changeLayer(p, b)
+  expect_equal(cl$fill[1], "grey50")
+  i <- which(vapply(p$layers, function(l) identical(l$name, "binMarks"), logical(1)))
+  expect_equal(b$data[[i]]$fill[1], "grey50")
+  # the legend names only the two directions
+  sc <- Filter(function(s) identical(s$name, "Change"), b$plot$scales$scales)[[1]]
+  expect_equal(sc$get_labels(), c("decrease", "increase"))
 })
 
 test_that("tip labels follow tipLabels and the 60-tip limit", {

@@ -1,7 +1,8 @@
 # Bin figures: a rows x columns heatmap with column panels, and a circular tree with rings keyed
 # by tip label. Column names are the only contract; no study or method names live here. Colours
-# come from `style` (diverging and qualitative palettes, reference line) plus a fixed grey70 for
-# missing classes and grey10 outlines for marked items.
+# come from `style` (diverging and qualitative palettes, reference line) plus fixed greys: grey70
+# for missing classes, grey35 for the values ring, grey50 for a zero change, grey10 outlines for
+# marked items, black-and-white heatmap dots.
 
 # sign(x) * sqrt(|x|): spreads small values apart while keeping the sign.
 .signedSqrt <- function(x) sign(x) * sqrt(abs(x))
@@ -22,7 +23,9 @@
 .breakLabels <- function(b)
   vapply(b, function(v) format(v, scientific = FALSE, drop0trailing = TRUE, trim = TRUE), character(1))
 
-.levelsInOrder <- function(x) if (is.factor(x)) levels(droplevels(x)) else unique(as.character(x))
+# Factor levels as given (empty levels kept, so an all-missing column or ring is drawn empty), else
+# order of first appearance.
+.levelsInOrder <- function(x) if (is.factor(x)) levels(x) else unique(as.character(x))
 
 # The caption with `sentence` appended, wrapped to about 12 characters per inch of plot width.
 .appendCaption <- function(caption, sentence, widthIn) {
@@ -35,22 +38,27 @@
 #' Rows run top to bottom in `rowOrder`, else in order of first appearance. Columns and panels keep
 #' their factor order (character columns keep their order of first appearance). The fill is the
 #' style's diverging palette on the signed square root of `value`, symmetric about 0 with limits
-#' +-max|value|; the legend shows untransformed values. A point marks each tile with `marked`.
+#' +-max|value|; the legend shows untransformed values. A black dot with a white outline marks each
+#' tile with `marked`. Empty factor levels of `column` and `panel` are kept (drawn empty).
 #' @param values Long table with `row`, `column`, `panel`, `value` (numeric) and `marked` (logical).
 #' @param rowOrder Optional character vector of row ids, top to bottom.
 #' @param rowLabels Optional named character vector: labels keyed by row id. Row labels are drawn
 #'   only for 60 rows or fewer.
 #' @param style A [projectPlotStyle()].
 #' @param caption Optional caption; the transform sentence is appended.
+#' @param fillTitle Legend title; a `+ guides(fill = ...)` with its own title overrides it.
 #' @return A ggplot with `attr(, "saveSize")` = c(width, height) in inches, growing with the number
 #'   of columns across panels and of rows, each between 8 and 40.
 #' @export
 plotBinHeatmap <- function(values, rowOrder = NULL, rowLabels = NULL, style = projectPlotStyle(),
-                           caption = NULL) {
+                           caption = NULL, fillTitle = "value") {
   need <- c("row", "column", "panel", "value", "marked")
   if (!all(need %in% names(values)))
     stop("`values` needs columns: ", paste(need, collapse = ", "), call. = FALSE)
   d <- as.data.frame(values)
+  if (anyDuplicated(d[, c("row", "column", "panel")]))
+    stop("`values` has a duplicate (row, column, panel)", call. = FALSE)
+  if (anyDuplicated(as.character(rowOrder))) stop("`rowOrder` has duplicates", call. = FALSE)
   rows <- if (is.null(rowOrder)) unique(as.character(d$row)) else as.character(rowOrder)
   if (!all(as.character(d$row) %in% rows)) stop("`rowOrder` misses rows of `values`", call. = FALSE)
   d$row <- factor(as.character(d$row), levels = rev(rows))
@@ -70,13 +78,14 @@ plotBinHeatmap <- function(values, rowOrder = NULL, rowLabels = NULL, style = pr
 
   p <- ggplot2::ggplot(d, ggplot2::aes(x = .data$column, y = .data$row)) +
     ggplot2::geom_tile(ggplot2::aes(fill = .data$fillValue)) +
-    ggplot2::geom_point(data = d[d$marked, , drop = FALSE], size = 0.8) +
+    ggplot2::geom_point(data = d[d$marked, , drop = FALSE], shape = 21, fill = "black",
+                        colour = "white", size = 1.2, stroke = 0.4) +
     ggplot2::scale_fill_gradientn(colours = divergingPalette(style, 7), limits = lim,
                                   breaks = .signedSqrt(br), labels = .breakLabels(br),
-                                  name = "value") +
+                                  name = fillTitle) +
     ggplot2::scale_y_discrete(labels = yLabels, drop = FALSE) +
     ggplot2::scale_x_discrete(drop = FALSE) +
-    ggplot2::facet_grid(cols = ggplot2::vars(.data$panel)) +
+    ggplot2::facet_grid(cols = ggplot2::vars(.data$panel), drop = FALSE) +
     ggplot2::labs(x = NULL, y = NULL) +
     reviewTheme(style) +
     ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 90, hjust = 1, vjust = 0.5),
@@ -100,16 +109,19 @@ plotBinHeatmap <- function(values, rowOrder = NULL, rowLabels = NULL, style = pr
 #' per `ring` level of `changes` in factor order. Change bars start at a ring's zero line and go
 #' outward for positive and inward for negative values; all change rings share one symmetric domain
 #' and the signed square-root transform, so equal absolute values have equal lengths in every ring.
-#' Change fill shows only the direction (mid-luminance ends of the diverging palette). Marked change
-#' bars get a dark outline and a dot, in the direction colour, just past the bar end, so a marked
-#' bar keeps its direction colour even when it is only a few pixels long. Rings start beyond the
-#' longest tip; dotted lines join shorter tips to the first ring.
+#' The domain is this circle's own: two circles are not comparable with each other.
+#' Change fill shows only the direction (mid-luminance ends of the diverging palette; a zero or
+#' missing change is grey50). Marked change bars get a dark outline and a dot, in the direction
+#' colour, just past the bar end (kept inside the ring at the full domain), so a marked bar keeps its
+#' direction colour even when it is only a few pixels long. Empty factor levels of `ring`, `part` and
+#' `class` are kept. Rings start beyond the longest tip; dotted lines join shorter tips to the first
+#' ring.
 #' @param tree An `ape` phylo.
-#' @param tiles `data.frame(tip, class)`; `NA` classes are drawn grey70 and named `naLabel`.
-#' @param bars `data.frame(tip, value)`, non-negative; the largest value fills the ring.
+#' @param tiles `data.frame(tip, class)`, one row per tip; `NA` classes are drawn grey70 and named `naLabel`.
+#' @param bars `data.frame(tip, value)`, non-negative; the largest value fills the ring (grey35).
 #' @param stacks `data.frame(tip, part, value)`, non-negative; parts stack in factor order and the
 #'   largest tip total fills the ring.
-#' @param changes `data.frame(tip, ring, value, marked)`.
+#' @param changes `data.frame(tip, ring, value, marked)`, at least one row.
 #' @param style A [projectPlotStyle()].
 #' @param caption Optional caption; a sentence on the change rings is appended: their order, the
 #'   transform and the shared domain (a bar reaching the ring edge is +-max|value|).
@@ -128,15 +140,19 @@ plotBinCircle <- function(tree, tiles, bars, stacks, changes, style = projectPlo
   .need(bars, c("tip", "value"), "bars")
   .need(stacks, c("tip", "part", "value"), "stacks")
   .need(changes, c("tip", "ring", "value", "marked"), "changes")
+  if (!nrow(changes)) stop("`changes` has no rows", call. = FALSE)
+  inputs <- list(tiles = tiles, bars = bars, stacks = stacks, changes = changes)
+  for (nm in c("tiles", "bars"))
+    if (anyDuplicated(as.character(inputs[[nm]]$tip)))
+      stop("`", nm, "` has duplicate tips", call. = FALSE)
 
   p0 <- suppressMessages(ggtree::ggtree(tree, layout = "fan", open.angle = 10, ladderize = FALSE))
   td <- p0$data
   tipY <- stats::setNames(td$y[td$isTip], td$label[td$isTip])
   tipX <- stats::setNames(td$x[td$isTip], td$label[td$isTip])
-  for (nm in c("tiles", "bars", "stacks", "changes")) {
-    tp <- as.character(get(nm)$tip)
-    if (!all(tp %in% names(tipY))) stop("`", nm, "` has tips not in `tree`", call. = FALSE)
-  }
+  for (nm in names(inputs))
+    if (!all(as.character(inputs[[nm]]$tip) %in% names(tipY)))
+      stop("`", nm, "` has tips not in `tree`", call. = FALSE)
   nTip <- length(tipY)
   xmax <- max(td$x)
   if (!is.finite(xmax) || xmax <= 0) xmax <- 1
@@ -189,15 +205,18 @@ plotBinCircle <- function(tree, tiles, bars, stacks, changes, style = projectPlo
   m <- max(abs(ch$value), 0)
   ch$xzero <- unname(zero[ch$ring])
   ch$xend <- ch$xzero + if (m > 0) .signedSqrt(ch$value) / .signedSqrt(m) * halfW else 0
-  ch$direction <- factor(ifelse(ch$value < 0, "decrease", "increase"),
-                         levels = c("decrease", "increase"))
+  # a zero change has no direction: level "none", drawn grey50 and left out of the legend
+  ch$direction <- factor(ifelse(ch$value < 0, "decrease", ifelse(ch$value > 0, "increase", "none")),
+                         levels = c("decrease", "increase", "none"))
   ch$outline <- ifelse(ch$marked, "grey10", NA_character_)
   ch$lw <- ifelse(ch$marked, 0.4, 0)
   dv <- divergingPalette(style, 7)
-  dirCols <- c(decrease = dv[2], increase = dv[6])
-  # marked: a dot just past the bar end, outside the bar, in the direction colour
+  dirCols <- c(decrease = dv[2], increase = dv[6], none = "grey50")
+  # marked: a dot just past the bar end, outside the bar, in the direction colour; kept inside the
+  # ring, so at the full domain it sits on the bar end
   mk <- ch[ch$marked, , drop = FALSE]
-  mk$xdot <- mk$xend + ifelse(mk$value < 0, -1, 1) * 0.15 * halfW
+  mk$xdot <- pmin(pmax(mk$xend + ifelse(mk$value < 0, -1, 1) * 0.15 * halfW, mk$xzero - halfW),
+                  mk$xzero + halfW)
   zl <- data.frame(xzero = unname(zero), ring = rings)
   outer <- max(x0) + 2 * halfW
 
@@ -216,7 +235,7 @@ plotBinCircle <- function(tree, tiles, bars, stacks, changes, style = projectPlo
                                guide = ggplot2::guide_legend(order = 1)) +
     rb(ggplot2::geom_rect(data = ba, ggplot2::aes(xmin = x2, xmax = .data$xend,
                           ymin = .data$y - hh, ymax = .data$y + hh), inherit.aes = FALSE,
-                          fill = refCol), "binBars") +
+                          fill = "grey35"), "binBars") +
     ggnewscale::new_scale_fill() +
     rb(ggplot2::geom_rect(data = st, ggplot2::aes(xmin = x3 + .data$lo * w, xmax = x3 + .data$hi * w,
                           ymin = .data$y - hh, ymax = .data$y + hh, fill = .data$part),
@@ -236,7 +255,8 @@ plotBinCircle <- function(tree, tiles, bars, stacks, changes, style = projectPlo
                            fill = .data$direction), inherit.aes = FALSE, shape = 21, size = 1.8,
                            colour = "grey10", stroke = 0.3, show.legend = FALSE), "binMarks") +
     ggplot2::scale_fill_manual(name = "Change", values = dirCols,
-                               drop = FALSE, guide = ggplot2::guide_legend(order = 3)) +
+                               breaks = c("decrease", "increase"), drop = FALSE,
+                               guide = ggplot2::guide_legend(order = 3)) +
     rb(ggplot2::geom_text(data = zl, ggplot2::aes(x = .data$xzero, y = yr[2] + 0.5,
                           label = .data$ring), inherit.aes = FALSE, size = 2.3, angle = 0,
                           hjust = 0.5, vjust = 0), "binRingLabels")
@@ -248,7 +268,7 @@ plotBinCircle <- function(tree, tiles, bars, stacks, changes, style = projectPlo
     lab$hjust <- ifelse(flip, 1, 0)
     p <- p + rb(ggplot2::geom_text(data = lab, ggplot2::aes(x = outer + gap, y = .data$y,
                                    label = .data$label, angle = .data$angle, hjust = .data$hjust),
-                                   inherit.aes = FALSE, size = 2.5), "binTipLabels")
+                                   inherit.aes = FALSE, size = 3), "binTipLabels")
   }
   size <- rep(min(40, 8 + 0.6 * (3 + length(rings))), 2)
   p <- p + ggplot2::labs(caption = .appendCaption(caption, paste(
