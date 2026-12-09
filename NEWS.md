@@ -1,3 +1,15 @@
+# spadesBioInfo.viz 0.5.0
+
+Additive: amplicon colours and the cross-amplicon comparison figures.
+
+* `resolveAmpliconColours()` / `ampliconColours()`: configured colours kept, gaps filled from the
+  qualitative palette without reuse, checked with `assertPaletteAccessible()`; `style$amplicons` is read
+  when set (`projectPlotStyle()` is unchanged).
+* `plotAssemblyAcross()`, `plotAlphaAcross()` (pair scatters with rho annotations, group means),
+  `plotResponseEffectsAcross()` (identical results drawn once in the reference colour) and
+  `plotCommunityAcross()` (R2 bars, DA hits/tested tiles). Each uses `selected` rows only and returns
+  `NULL` when there are none.
+
 # spadesBioInfo.viz 0.4.1
 
 Fixes to the bin figures; defaults unchanged except where noted.
